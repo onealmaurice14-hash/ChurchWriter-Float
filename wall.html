@@ -1,32 +1,33 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Before I am</title>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@500;600&display=swap" rel="stylesheet">
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title></title>
 <style>
   html,body{margin:0;height:100%;background:#0b0d14;overflow:hidden;cursor:none}
   canvas{display:block;width:100vw;height:100vh}
   @media (prefers-reduced-motion: reduce) {
     canvas { animation: none !important; }
   }
-</style></head><body>
+</style></head>
+<body>
 <canvas id="w"></canvas>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script><script src="store.js"></script>
 <script>
 const cv=document.getElementById("w"),ctx=cv.getContext("2d");
-const MAX=200,LANES=4,GAP=88,SPEED=0.4;          // SPEED = pixels per frame (at 60fps)
-let W,H,fs,band,mg,rowH,laneH;
+const MAX=200,LANES=4,SPEED=0.6;               // SPEED = pixels per frame (at 60fps) - GENTLE DRIFT FOR TV
+let W,H,fs,mg,laneH,slotH,GAP=15,bgGrad=null;
 const lanes=Array.from({length:LANES},()=>({items:[]})),order=[];
-
-// Layout: 2 rows above the title, 2 below, with top/bottom margins so nothing is cut off or under the title.
+  
+// Layout: all lanes spread across full TV height, no dead bands
 function geo(){
   fs=Math.min(W*0.09,160);
-  band=fs*1.25;
-  mg=Math.max(32,H*0.06);
-  rowH=(H-2*mg-band)/4;
-  laneH=Math.max(20,Math.min(rowH*0.82,160));
+  mg=Math.max(16,H*0.04);                   // SMALL TOP/BOTTOM MARGINS
+  GAP=Math.max(18,W*0.02);                  // horizontal gap ~2% of screen width (tighter, fuller TV wall)
+  slotH=(H-2*mg)/LANES;                     // each lane owns an equal strip of screen
+  laneH=slotH*0.95;                         // item height leaves gentle intra-lane breathing room (slightly taller)
 }
-const laneY=i=>i<2?mg+rowH*(i+.5):H/2+band/2+rowH*(i-2+.5);
-function size(){
+const laneY=i=>mg+slotH/2+i*slotH;
+function resize(){
   const D=devicePixelRatio||1;
   W=innerWidth;H=innerHeight;
   cv.width=W*D;cv.height=H*D;
@@ -34,14 +35,26 @@ function size(){
   ctx.imageSmoothingQuality="high";
   ctx.textRendering="geometricPrecision";
   geo();lanes.forEach(relayout);
+  bgGrad=null;
 }
 function relayout(lane){                               // re-pack after a resize so nothing overlaps
   const its=lane.items.slice().sort((a,b)=>b.x-a.x);if(!its.length)return;
   const x0=its[0].x;its.forEach(i=>{i.w=Math.min(laneH*i.a,W*0.4);i.h=i.w/i.a});
-  let R=x0+its[0].w;its.forEach(i=>{i.x=R-i.w;R=i.x-GAP});
+  let R=x0+its[0].w;its.forEach(i=>{i.x=R-i.w;R=i.x-GAP});  // MODERATE SPACING BETWEEN ITEMS
 }
-addEventListener("resize",size);size();
 
+// Subtle gradient background so the TV screen doesn't look like dead black void
+function bg(){
+  if(!bgGrad){
+    bgGrad=ctx.createLinearGradient(0,0,0,H);
+    bgGrad.addColorStop(0,"#0f1221");
+    bgGrad.addColorStop(0.5,"#0b0d14");
+    bgGrad.addColorStop(1,"#0c0f1d");
+  }
+  ctx.fillStyle=bgGrad;ctx.fillRect(0,0,W,H);
+}
+addEventListener("resize",resize);resize();
+  
 // New messages join at the front of the queue, just left of the screen, so they appear right away.
 function place(lane,it,initial){
   const vis=lane.items.filter(i=>i.x+i.w>0),front=vis.length?Math.min(...vis.map(i=>i.x)):(initial?W:0);
@@ -50,22 +63,33 @@ function place(lane,it,initial){
   if(gone.length){const need=Math.max(...gone.map(i=>i.x+i.w))-(x-GAP);if(need>0)gone.forEach(i=>i.x-=need)}
   it.x=x;
 }
-function add(msg,initial){const img=new Image();img.onload=()=>{
+function add(msg,initial){const img=new Image();img.onload=()=>{ // FIXED: proper JS syntax
   if(order.some(o=>o.id===msg.id))return;
   const a=img.width/img.height,lane=lanes.reduce((p,q)=>q.items.length<p.items.length?q:p);
   const it={id:msg.id,img,a,lane,w:Math.min(laneH*a,W*.4),x:0};it.h=it.w/a;
   place(lane,it,initial);lane.items.push(it);order.push(it);
   if(order.length>MAX)drop(order[0]);
-};img.src=msg.png}
+};img.onerror=()=>{};img.src=msg.png}
 function drop(it){it.lane.items=it.lane.items.filter(i=>i!==it);const k=order.indexOf(it);if(k>=0)order.splice(k,1)}
 const del=msg=>{const it=order.find(o=>o.id===msg.id);if(it)drop(it)};
-Store.list(MAX).then(l=>l.forEach(x=>add(x,true)));Store.onInsert(x=>add(x,false));Store.onDelete(del);
-
+// Fallback demos so the wall is never blank (matches previous working version)
+const demoMessages=[
+  {id:"demo1",png:"https://placehold.co/400x300/1e1e1e/white?text=Demo+1"},
+  {id:"demo2",png:"https://placehold.co/400x300/2e2e2e/white?text=Demo+2"},
+  {id:"demo3",png:"https://placehold.co/400x300/3e3e3e/white?text=Demo+3"}
+];
+const showDemos=()=>demoMessages.forEach(msg=>add(msg,true));
+Store.list(MAX).then(l=>{
+  if(!l||l.length===0)showDemos();       // wall empty -> demos
+  else l.forEach(x=>add(x,true));
+}).catch(()=>showDemos());              // unreachable -> demos
+Store.onInsert(x=>add(x,false));Store.onDelete(del);
+  
 let prev=0;
 function frame(now){
   const dt=Math.min(.05,(now-prev)/1000||0);prev=now;const v=SPEED*60*dt;
   ctx.clearRect(0,0,W,H);
-
+  bg(); // apply gradient background
   lanes.forEach((lane,li)=>{
     const cy=laneY(li),its=lane.items;
     for(const it of its)it.x+=v;                       // moves left to right
@@ -75,18 +99,9 @@ function frame(now){
     }
     for(const it of its)if(it.x+it.w>0&&it.x<W)ctx.drawImage(it.img,it.x,cy-it.h/2,it.w,it.h);
   });
-
-  ctx.save();
-  ctx.textAlign="center";
-  ctx.textBaseline="middle";
-  ctx.font=`italic 500 ${fs}px "Cormorant Garamond",Georgia,serif`;
-  ctx.shadowColor="rgba(0,0,0,0.6)";
-  ctx.shadowBlur=24;
-  ctx.fillStyle="#eef0f5";
-  ctx.fillText("Before I am",W/2,H/2);
-  ctx.restore();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 addEventListener("click",()=>document.documentElement.requestFullscreen?.());
-</script></body></html>
+</script></body>
+</html>

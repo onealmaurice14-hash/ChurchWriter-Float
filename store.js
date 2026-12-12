@@ -1,6 +1,6 @@
 const C = window.APP_CONFIG || {};
 const Store = (() => {
-  if (C.SUPABASE_URL && !C.SUPABASE_URL.startsWith("YOUR")) {
+  if (C.SUPABASE_URL && !C.SUPABASE_URL.startsWith("YOUR") && typeof supabase !== "undefined") {
     const sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
     return { sb, live: true,
       async add(png) { const { error } = await sb.from("messages").insert({ png }); if (error) throw error; },

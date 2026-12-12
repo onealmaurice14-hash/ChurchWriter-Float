@@ -2,14 +2,31 @@
 <style>body{font-family:Georgia,serif;background:#0d1020;color:#f3d98b;margin:0;padding:20px}
 #g{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
 .c{background:#161a33;border-radius:6px;padding:8px;text-align:center}.c img{max-width:100%;max-height:110px}
-button,input{font:inherit;padding:8px 12px;border-radius:4px;border:1px solid #f3d98b;background:none;color:#f3d98b}</style></head><body>
+button,input{font:inherit;padding:8px 12px;border-radius:4px;border:1px solid #f3d98b;background:none;color:#f3d98b}
+#dlg{position:fixed;inset:0;z-index:10;background:rgba(5,7,15,.72);display:flex;align-items:center;justify-content:center}
+#dlg[hidden]{display:none}
+#dlg .box{background:#161a33;border:1px solid #f3d98b;border-radius:8px;padding:20px;max-width:340px;width:90%;text-align:center}
+#dlg h3{margin:0 0 8px}#dlg p{margin:0 0 12px;font-size:15px}
+#dlg img{max-width:100%;max-height:120px;border-radius:4px}
+#dlg-yes{border-color:#e5484d;color:#ff9ba0}
+#dlg-yes:disabled{opacity:.6;cursor:wait}</style></head><body>
 <h2>Messages on the wall</h2><div id="login" hidden><input id="e" type="email" placeholder="Admin email"> <input id="p" type="password" placeholder="Password"> <button id="in">Sign in</button></div>
 <div id="g"></div>
+<div id="dlg" hidden role="dialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-d"><div class="box"><h3 id="dlg-t">Delete this message?</h3><p id="dlg-d">It will be permanently removed from the wall. This cannot be undone.</p><img id="dlg-img" alt="Message preview"><br><button id="dlg-no">Cancel</button> <button id="dlg-yes">Delete</button></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script><script src="store.js"></script>
 <script>
 const g=document.getElementById("g");
-async function load(){g.innerHTML="";(await Store.list(200)).reverse().forEach(m=>{const d=document.createElement("div");d.className="c";d.innerHTML=`<img src="${m.png}" alt="Message"><br><button>Delete</button>`;d.querySelector("button").onclick=async()=>{await Store.remove(m.id);d.remove()};g.append(d)})}
+const dlg=document.getElementById("dlg"),dlgImg=document.getElementById("dlg-img"),dlgNo=document.getElementById("dlg-no"),dlgYes=document.getElementById("dlg-yes");
+let pending=null,returnFocus=null;
+function askDelete(m,el){pending={m,el};dlgImg.src=m.png;returnFocus=document.activeElement;dlg.hidden=false;dlgNo.focus()}
+function closeDlg(){dlg.hidden=true;pending=null;if(returnFocus){returnFocus.focus();returnFocus=null}}
+dlgNo.onclick=closeDlg;
+dlg.addEventListener("click",e=>{if(e.target===dlg)closeDlg()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!dlg.hidden)closeDlg()});
+dlg.addEventListener("keydown",e=>{if(e.key==="Tab"){e.preventDefault();(document.activeElement===dlgYes?dlgNo:dlgYes).focus()}});
+dlgYes.onclick=async()=>{if(!pending)return;const{m,el}=pending;dlgYes.disabled=true;try{await Store.remove(m.id);el.remove();closeDlg()}catch(err){alert("Delete failed: "+(err&&err.message||err))}finally{dlgYes.disabled=false}};
+async function load(){g.innerHTML="";(await Store.list(200)).reverse().forEach(m=>{const d=document.createElement("div");d.className="c";d.innerHTML=`<img src="${m.png}" alt="Message"><br><button>Delete</button>`;d.querySelector("button").onclick=()=>askDelete(m,d);g.append(d)})}
 (async()=>{
   if(!Store.live)return load();
   const {data}=await Store.sb.auth.getSession();
